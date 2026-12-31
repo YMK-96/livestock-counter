@@ -59,7 +59,8 @@ select, input[type=password] { font:inherit; min-height:48px; padding:8px; borde
   <p><b>فيه خطأ؟ صححه:</b></p>
   <div class="row" id="modes">
     <button data-mode="move">تحريك الصورة</button>
-    <button data-mode="add">إضافة رأس</button>
+    <button data-mode="tap">إضافة بلمسة</button>
+    <button data-mode="add">رسم مربع</button>
     <button data-mode="delete">حذف</button>
     <button data-mode="kind">تغيير النوع</button>
     <button id="undo">تراجع</button>
@@ -82,7 +83,8 @@ const $ = id => document.getElementById(id);
 const colors = {18:'#ff8a1f', 22:'#d86bff', 20:'#ffd21f', 19:'#39d353', 17:'#4da3ff'};
 const hints = {
   move: 'حرّك الصورة بإصبعك، وكبّرها بزر +.',
-  add: 'اختر النوع، ثم اسحب بإصبعك مربعًا حول الرأس الناقص.',
+  tap: 'المس وسط كل راس ناقص، ويطلع مربعه بحجم الرؤوس اللي جنبه. تقدر تحرك الصورة عادي.',
+  add: 'اسحب بإصبعك مربعًا حول الراس، إذا كان حجمه مختلفًا.',
   delete: 'المس المربع الغلط ويختفي.',
   kind: 'اختر النوع الصحيح، ثم المس الرأس.'
 };
@@ -137,7 +139,7 @@ async function analyze(file) {
         $('step').textContent = s.total > 1 ? `حللت ${frames.length} من ${s.total} لقطات` : 'خلصت';
         $('bar').value = 100 * frames.length / s.total;
         $('result').hidden = false; show(frames.length - 1);
-      } else if (s.total && !frames.length) $('step').textContent = 'أعد المواشي…';
+      } else if (s.total && !frames.length) $('step').textContent = 'أعد الرؤوس…';
       if (s.state === 'done' && frames.length === s.ready) { finish(s.best); break; }
       if (!s.frames.length) await wait(700);
     }
@@ -159,7 +161,7 @@ function text() {
   const f = frames[at], by = {};
   f.boxes.forEach(b => by[b[0]] = (by[b[0]] || 0) + 1);
   $('count').textContent = f.boxes.length;
-  $('kinds').textContent = Object.entries(by).map(([k, n]) => `${kinds[k]}: ${n}`).join('، ') || 'ما لقيت مواشي في الصورة';
+  $('kinds').textContent = Object.entries(by).map(([k, n]) => `${kinds[k]}: ${n}`).join('، ') || 'ما لقيت رؤوسًا في الصورة';
   $('note').textContent = frames.length < 2 ? '' :
     `لقطة ${at + 1} من ${frames.length}` + (at === frames.best ? '. هذه اللقطة المعتمدة للعدد.' : '');
   $('undo').disabled = !f.history.length;
@@ -173,14 +175,15 @@ function draw() {
 }
 function outline(g, b, width, height, size, label) {
   const x = b[1] * width, y = b[2] * height;
-  g.strokeStyle = colors[b[0]]; g.lineWidth = 2.5 * size; g.strokeRect(x, y, (b[3] - b[1]) * width, (b[4] - b[2]) * height);
+  g.strokeStyle = colors[b[0]]; g.lineWidth = 2 * size; g.strokeRect(x, y, (b[3] - b[1]) * width, (b[4] - b[2]) * height);
   if (!label) return;
-  g.lineWidth = 3 * size; g.strokeStyle = '#000'; g.strokeText(label, x + 3 * size, y + 2 * size);
-  g.fillStyle = '#fff'; g.fillText(label, x + 3 * size, y + 2 * size);
+  const font = Math.min(13 * size, Math.max(8 * size, (b[4] - b[2]) * height * .4));
+  g.font = `700 ${font}px system-ui`; g.lineWidth = 2.5 * size; g.strokeStyle = '#000';
+  g.strokeText(label, x + 2 * size, y + size); g.fillStyle = '#fff'; g.fillText(label, x + 2 * size, y + size);
 }
 function paint(g, width, height, size) {
   g.drawImage(picture, 0, 0, width, height);
-  g.font = `700 ${13 * size}px system-ui`; g.textBaseline = 'top'; g.textAlign = 'left'; g.direction = 'ltr';
+  g.textBaseline = 'top'; g.textAlign = 'left'; g.direction = 'ltr';
   frames[at].boxes.forEach((b, i) => outline(g, b, width, height, size, String(i + 1)));
 }
 // الصورة بدقتها الكاملة، وتحتها شريط فيه العدد والوقت
@@ -201,11 +204,20 @@ function change(boxes) {
   f.history.push(f.boxes); f.boxes = boxes; f.saved = false; $('saved').textContent = '';
   $('exported').hidden = true; text(); draw();
 }
+// مربع حول نقطة اللمس، بمتوسط حجم أقرب ثلاثة رؤوس
+function headAt(x, y, boxes) {
+  const ratio = picture.height / picture.width;
+  const near = boxes.map(b => ({w: b[3] - b[1], h: b[4] - b[2],
+    d: Math.hypot((b[1] + b[3]) / 2 - x, ((b[2] + b[4]) / 2 - y) * ratio)})).sort((p, q) => p.d - q.d).slice(0, 3);
+  const mean = (k, other) => near.length ? near.reduce((t, b) => t + b[k], 0) / near.length : other;
+  const w = mean('w', .07), h = mean('h', .07 / ratio);
+  return [+$('kind').value, Math.max(0, x - w / 2), Math.max(0, y - h / 2), Math.min(1, x + w / 2), Math.min(1, y + h / 2)];
+}
 function setMode(m) {
   mode = m;
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
   $('canvas').style.touchAction = m === 'add' ? 'none' : 'auto';
-  $('kindrow').hidden = !(m === 'add' || m === 'kind'); $('hint').textContent = hints[m];
+  $('kindrow').hidden = !['tap', 'add', 'kind'].includes(m); $('hint').textContent = hints[m];
 }
 function point(e) {
   const r = $('canvas').getBoundingClientRect();
@@ -228,8 +240,9 @@ $('canvas').addEventListener('pointerup', () => {
 });
 $('canvas').addEventListener('pointercancel', () => { drag = null; draw(); });
 $('canvas').addEventListener('click', e => {
-  if (mode !== 'delete' && mode !== 'kind') return;
+  if (!['tap', 'delete', 'kind'].includes(mode)) return;
   const [x, y] = point(e), boxes = frames[at].boxes;
+  if (mode === 'tap') return change([...boxes, headAt(x, y, boxes)]);
   const area = b => (b[3] - b[1]) * (b[4] - b[2]);
   const hit = boxes.filter(b => x >= b[1] && x <= b[3] && y >= b[2] && y <= b[4]).sort((a, b) => area(a) - area(b))[0];
   if (!hit) return;
@@ -238,7 +251,7 @@ $('canvas').addEventListener('click', e => {
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('undo').onclick = () => { const f = frames[at]; f.boxes = f.history.pop(); $('exported').hidden = true; f.saved = false; $('saved').textContent = ''; text(); draw(); };
 $('prev').onclick = () => show(at - 1); $('next').onclick = () => show(at + 1);
-$('zoomin').onclick = () => { zoom = Math.min(4, zoom * 1.5); draw(); };
+$('zoomin').onclick = () => { zoom = Math.min(6, zoom * 1.5); draw(); };
 $('zoomout').onclick = () => { zoom = Math.max(1, zoom / 1.5); draw(); };
 $('file').onchange = e => e.target.files[0] && analyze(e.target.files[0]);
 $('enter').onclick = () => { password = $('password').value; start(); };

@@ -1,22 +1,22 @@
-"""العدّ: يستقبل صورة ويرجع مربعًا حول كل رأس."""
+"""العدّ: يستقبل صورة ويرجع مربعًا حول رأس كل حيوان (الرأس فقط، لا الجسم)."""
 import threading
 
-# أرقام الفئات في النموذج الجاهز (COCO). الإبل والماعز ليست فيه، فنعطيها
-# خانتي الفيل والحمار الوحشي حتى يبقى ما تعلمه النموذج سابقًا كما هو.
+# أرقام الفئات في النموذج. النسخة الأولى تعرف رؤوس الغنم فقط، والباقي يتعلمه من تصحيحاتك.
 KINDS = {18: "غنم", 22: "ماعز", 20: "إبل", 19: "بقر", 17: "خيل"}
+
+CONF = 0.15
 
 
 def tiles(width, height, grid):
-    """الصورة كاملة، ثم أجزاء متداخلة لالتقاط المواشي البعيدة."""
+    """الصورة كاملة، ثم أجزاء متداخلة أصغر فأصغر لالتقاط الرؤوس البعيدة."""
     yield 0, 0, width, height
-    if grid < 2:
-        return
-    tw, th = int(width / grid * 1.25), int(height / grid * 1.25)
-    for row in range(grid):
-        for col in range(grid):
-            x = round(col * (width - tw) / (grid - 1))
-            y = round(row * (height - th) / (grid - 1))
-            yield x, y, x + tw, y + th
+    for n in range(2, grid + 1):
+        tw, th = int(width / n * 1.3), int(height / n * 1.3)
+        for row in range(n):
+            for col in range(n):
+                x = round(col * (width - tw) / (n - 1))
+                y = round(row * (height - th) / (n - 1))
+                yield x, y, x + tw, y + th
 
 
 def overlap(a, b):
@@ -32,7 +32,7 @@ def overlap(a, b):
 
 
 class LivestockCounter:
-    def __init__(self, weights, conf=0.3, grid=2, size=1280):
+    def __init__(self, weights, conf=CONF, grid=3, size=960):
         from ultralytics import YOLO
 
         self.model = YOLO(str(weights))
@@ -60,7 +60,7 @@ class LivestockCounter:
                     found.append((score, int(kind), [b[0] + x0, b[1] + y0, b[2] + x0, b[3] + y0]))
         kept = []
         for _, kind, box in sorted(found, key=lambda d: -d[0]):
-            if not any(o[0] > 0.55 or o[1] > 0.8 for o in (overlap(box, k[1]) for k in kept)):
+            if not any(o[0] > 0.45 or o[1] > 0.75 for o in (overlap(box, k[1]) for k in kept)):
                 kept.append((kind, box))
         return [
             [kind, b[0] / width, b[1] / height, b[2] / width, b[3] / height] for kind, b in kept

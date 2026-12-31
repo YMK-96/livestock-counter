@@ -72,15 +72,11 @@ def best_frame(counts):
 
 
 class App:
-    def __init__(self, data, model=None, epochs=40, size=1280):
+    def __init__(self, data, model=HERE / "heads.pt", epochs=15):
         self.dataset = learning.Dataset(data)
-        if model is None:
-            import torch
-
-            model = "yolo11x.pt" if torch.cuda.is_available() else "yolo11m.pt"
-        self.base, self.epochs, self.size = model, epochs, size
+        self.base, self.epochs = model, epochs
         best = self.dataset.best
-        self.counter = LivestockCounter(best if best.exists() else model, size=size)
+        self.counter = LivestockCounter(best if best.exists() else model)
         self.uploads, self.jobs = {}, {}
         self.training = {"state": "idle"}
         self.lock = threading.Lock()
@@ -213,7 +209,7 @@ class App:
             result, self.counter = learning.train(
                 self.dataset, self.base, self.counter,
                 lambda p: self.training.update(progress=round(p * 100)),
-                epochs=self.epochs, size=min(self.size, 960),
+                epochs=self.epochs,
             )
             self.training = {"state": "done", **result}
         except Exception:
@@ -282,16 +278,14 @@ def serve(app, host, port, password):
 def main():
     p = argparse.ArgumentParser(description="تطبيق عدّ المواشي")
     p.add_argument("--data", default="data", help="مجلد الصور المصححة والنموذج")
-    p.add_argument("--model", help="النموذج الأساسي، مثل yolo11n.pt للأجهزة الضعيفة")
-    p.add_argument("--epochs", type=int, default=40)
-    p.add_argument("--size", type=int, default=1280)
+    p.add_argument("--epochs", type=int, default=15)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
     args = p.parse_args()
     password = os.environ.get("APP_PASSWORD", "")
     if args.host != "127.0.0.1" and len(password) < 8:
         sys.exit("حدد APP_PASSWORD بكلمة سر من 8 أحرف أو أكثر قبل فتح التطبيق على الشبكة.")
-    serve(App(args.data, args.model, args.epochs, args.size), args.host, args.port, password)
+    serve(App(args.data, epochs=args.epochs), args.host, args.port, password)
 
 
 if __name__ == "__main__":
