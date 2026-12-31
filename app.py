@@ -139,7 +139,7 @@ class App:
             for image in frames:
                 boxes = self.counter.detect(image)
                 view = image.copy()
-                view.thumbnail((1600, 1600))
+                view.thumbnail((2560, 2560))
                 buffer = io.BytesIO()
                 view.save(buffer, "JPEG", quality=82)
                 job["images"].append(image)

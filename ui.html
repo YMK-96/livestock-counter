@@ -50,6 +50,12 @@ select, input[type=password] { font:inherit; min-height:48px; padding:8px; borde
   </div>
   <div id="view"><canvas id="canvas"></canvas></div>
   <div class="row"><button id="zoomout" aria-label="تصغير">−</button><button id="zoomin" aria-label="تكبير">+</button></div>
+  <button id="export" style="width:100%">احفظ الصورة في الجوال</button>
+  <div id="exported" hidden>
+    <p>اضغط ضغطة مطولة على الصورة، ثم اختر «حفظ في الصور».</p>
+    <img id="photo" alt="صورة العد" style="width:100%;display:block;border-radius:10px">
+    <p><a id="download">أو نزّلها كملف</a></p>
+  </div>
   <p><b>فيه خطأ؟ صححه:</b></p>
   <div class="row" id="modes">
     <button data-mode="move">تحريك الصورة</button>
@@ -142,7 +148,7 @@ async function analyze(file) {
 function finish(best) { frames.best = best; show(best); }
 
 function show(i) {
-  at = i;
+  at = i; $('exported').hidden = true;
   $('frames').hidden = frames.length < 2;
   $('prev').disabled = i === 0; $('next').disabled = i === frames.length - 1;
   $('saved').textContent = frames[i].saved ? 'هذه اللقطة محفوظة للتعلم.' : '';
@@ -162,20 +168,38 @@ function draw() {
   const c = $('canvas'), width = $('view').clientWidth * zoom, height = width * picture.height / picture.width;
   const d = Math.min(window.devicePixelRatio || 1, 4000 / Math.max(width, height));
   c.style.width = width + 'px'; c.style.height = height + 'px'; c.width = width * d; c.height = height * d;
-  const g = c.getContext('2d'); g.scale(d, d); g.drawImage(picture, 0, 0, width, height);
-  g.font = '700 13px system-ui'; g.textBaseline = 'top';
-  const box = (b, label) => {
-    const x = b[1] * width, y = b[2] * height;
-    g.strokeStyle = colors[b[0]]; g.lineWidth = 2.5; g.strokeRect(x, y, (b[3] - b[1]) * width, (b[4] - b[2]) * height);
-    if (label) { g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeText(label, x + 3, y + 2); g.fillStyle = '#fff'; g.fillText(label, x + 3, y + 2); }
-  };
-  frames[at].boxes.forEach((b, i) => box(b, String(i + 1)));
-  if (drag) box(drag.box);
+  const g = c.getContext('2d'); g.scale(d, d); paint(g, width, height, 1);
+  if (drag) outline(g, drag.box, width, height, 1);
+}
+function outline(g, b, width, height, size, label) {
+  const x = b[1] * width, y = b[2] * height;
+  g.strokeStyle = colors[b[0]]; g.lineWidth = 2.5 * size; g.strokeRect(x, y, (b[3] - b[1]) * width, (b[4] - b[2]) * height);
+  if (!label) return;
+  g.lineWidth = 3 * size; g.strokeStyle = '#000'; g.strokeText(label, x + 3 * size, y + 2 * size);
+  g.fillStyle = '#fff'; g.fillText(label, x + 3 * size, y + 2 * size);
+}
+function paint(g, width, height, size) {
+  g.drawImage(picture, 0, 0, width, height);
+  g.font = `700 ${13 * size}px system-ui`; g.textBaseline = 'top'; g.textAlign = 'left'; g.direction = 'ltr';
+  frames[at].boxes.forEach((b, i) => outline(g, b, width, height, size, String(i + 1)));
+}
+// الصورة بدقتها الكاملة، وتحتها شريط فيه العدد والوقت
+function exportImage() {
+  const c = document.createElement('canvas'), w = picture.width, h = picture.height, bar = Math.round(w / 14);
+  c.width = w; c.height = h + bar;
+  const g = c.getContext('2d'); paint(g, w, h, Math.max(1, w / 1100));
+  g.fillStyle = '#23291f'; g.fillRect(0, h, w, bar);
+  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.direction = 'rtl'; g.textAlign = 'right';
+  g.font = `700 ${bar * .45}px system-ui`;
+  g.fillText(`العدد: ${frames[at].boxes.length}`, w - bar * .4, h + bar / 2);
+  g.direction = 'ltr'; g.textAlign = 'left'; g.font = `${bar * .34}px system-ui`;
+  g.fillText(new Date().toLocaleString('en-GB').slice(0, 17), bar * .4, h + bar / 2);
+  return c.toDataURL('image/jpeg', .92);
 }
 function change(boxes) {
   const f = frames[at];
   f.history.push(f.boxes); f.boxes = boxes; f.saved = false; $('saved').textContent = '';
-  text(); draw();
+  $('exported').hidden = true; text(); draw();
 }
 function setMode(m) {
   mode = m;
@@ -212,12 +236,25 @@ $('canvas').addEventListener('click', e => {
   change(mode === 'delete' ? boxes.filter(b => b !== hit) : boxes.map(b => b === hit ? [+$('kind').value, ...b.slice(1)] : b));
 });
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-$('undo').onclick = () => { const f = frames[at]; f.boxes = f.history.pop(); f.saved = false; $('saved').textContent = ''; text(); draw(); };
+$('undo').onclick = () => { const f = frames[at]; f.boxes = f.history.pop(); $('exported').hidden = true; f.saved = false; $('saved').textContent = ''; text(); draw(); };
 $('prev').onclick = () => show(at - 1); $('next').onclick = () => show(at + 1);
 $('zoomin').onclick = () => { zoom = Math.min(4, zoom * 1.5); draw(); };
 $('zoomout').onclick = () => { zoom = Math.max(1, zoom / 1.5); draw(); };
 $('file').onchange = e => e.target.files[0] && analyze(e.target.files[0]);
 $('enter').onclick = () => { password = $('password').value; start(); };
+$('export').onclick = async () => {
+  if (!picture.complete || !picture.width) return;
+  $('exported').hidden = true;
+  const url = exportImage(), name = `livestock_${frames[at].boxes.length}_${Date.now()}.jpg`;
+  $('photo').src = url; $('download').href = url; $('download').download = name;
+  const showPhoto = () => { $('exported').hidden = false; $('exported').scrollIntoView({block: 'nearest'}); };
+  try {
+    const bytes = Uint8Array.from(atob(url.split(',')[1]), ch => ch.charCodeAt(0));
+    const files = [new File([bytes], name, {type: 'image/jpeg'})];
+    if (!navigator.canShare || !navigator.canShare({files})) return showPhoto();
+    await navigator.share({files});
+  } catch (e) { if (e.name !== 'AbortError') showPhoto(); }
+};
 $('save').onclick = async () => {
   const f = frames[at], i = at; $('save').disabled = true; $('error').textContent = '';
   try {
