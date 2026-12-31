@@ -4,7 +4,7 @@
 
 ## التشغيل من الجوال (Google Colab)
 
-1. نزّل `livestock_counter.ipynb` وارفعه في [Colab](https://colab.research.google.com) من Upload.
+1. افتح [البرنامج في Colab](https://colab.research.google.com/github/YMK-96/livestock-counter/blob/main/livestock_counter.ipynb).
 2. شغّل الخانة 1، ووافق على ربط Google Drive.
 3. شغّل الخانة 2، ويظهر البرنامج.
 
